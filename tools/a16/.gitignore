@@ -1,0 +1,6 @@
+# built per round and carried to the server, not kept in the repo
+engine-*.tar.gz
+*.pack
+*.patch
+# the paths of one server (see run_all.sh)
+site.env
