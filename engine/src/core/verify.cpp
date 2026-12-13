@@ -1726,6 +1726,43 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
         }
         if (!ok2) { cudaGetLastError(); all_resident_ = false; device_plan_ = false; device_hits_ = false; }
     }
+#if defined(STRATA_HAVE_EXPERT_SPLIT)
+    // STRATA_MOE_SPLIT: with every expert of these layers in VRAM, the split's other cards hold a copy of a share of them
+    if (expert_split_ == nullptr && ExpertSplit::asked() && all_resident_ && strata::kernels::cpu::expert_layout().native &&
+        lb_ >= 0 && lb_ < le_ && le_ <= g.n_layers) {
+        const auto& lay = strata::kernels::cpu::expert_layout();
+        std::vector<ExpertSplit::Layer> ls;
+        bool all = true;
+        for (int64_t l = lb_; l < le_ && all; ++l) {
+            if ((size_t) l >= lay.fmt.size()) { all = false; break; }
+            const auto& f = lay.fmt[(size_t) l];
+#if defined(STRATA_HAVE_Q4S)
+            if (lay.sk || (f.gu_type == strata::core::kNativeTypeQ4s && f.d_type == strata::core::kNativeTypeQ4s)) all = false;
+#endif
+#if STRATA_EXPERT_NIBBLE_BUILT
+            if (strata::core::nibble::layer(l).on) all = false;
+#endif
+            if (f.had_gu || f.had_d) all = false;
+            ExpertSplit::Layer e;
+            e.l = l;
+            e.L = strata::kernels::native_expert_layout(f.gu_type, f.d_type, f.n_embd, f.n_ff);
+            if (e.L.bytes == 0 || (uint64_t) e.L.bytes > lay.blob_bytes(l) || (long long) e.L.bytes > (long long) hits.blob) all = false;
+            ls.push_back(e);
+        }
+        const std::string name = "layers " + std::to_string(lb_) + "-" + std::to_string(le_ - 1) + " (CUDA" + std::to_string(device_) + ")";
+        if (all) {
+            ExpertSplit::Table tb;
+            tb.d_res = hits.d_res; tb.h_res = hits.h_res; tb.cache_base = hits.cache_base;
+            tb.slot_off_d = slot_off_d_; tb.slot_off_h = hits.slot_off; tb.blob = (long long) hits.blob;
+            expert_split_ = ExpertSplit::make(std::move(ls), tb, (int) g.n_expert, (int) g.n_expert_used, max_t, name);
+        } else {
+            std::fprintf(stderr, "strata: STRATA_MOE_SPLIT: %s keep their experts on one card: an expert format this does not divide\n", name.c_str());
+        }
+    } else if (expert_split_ == nullptr && ExpertSplit::asked() && head_split_devices().size() >= 2) {
+        std::fprintf(stderr, "strata: STRATA_MOE_SPLIT: layers %lld-%lld keep their experts on one card: it needs every expert of them in VRAM "
+                             "and a native pack\n", (long long) lb_, (long long) (le_ - 1));
+    }
+#endif
     std::fprintf(stderr, "strata verify: window up to %d tokens, %.1f MiB of device buffers%s\n", max_t,
                  (double) count.used / 1048576.0,
                  all_resident_ ? " (100% VRAM resident: zero-doorbell graph)" : "");
@@ -3841,6 +3878,13 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
             }
         };
         bool hits_in_combine = false;
+#if defined(STRATA_HAVE_EXPERT_SPLIT)
+#ifdef STRATA_WITH_LOOP
+        const bool xs_ok = expert_split_ != nullptr && lay.native && !loop_on && (!batch_rec_ || ExpertSplit::batch_on());
+#else
+        const bool xs_ok = expert_split_ != nullptr && lay.native && (!batch_rec_ || ExpertSplit::batch_on());
+#endif
+#endif
         if (ar_on()) {
             strata::dispatch::note("experts layer: all-resident device plan, grouped experts straight into the parts (no doorbell, no CPU rows)");
             stamp(l, 19, grp);
@@ -3859,6 +3903,15 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
                     err = "verify: 9th-route shared expert launch declined after skipping shared_expert_multi";
                     return false;
                 }
+            } else
+#endif
+#if defined(STRATA_HAVE_EXPERT_SPLIT)
+            // STRATA_MOE_SPLIT: every card of the split computes the experts of its class; the rows land where the launch below
+            // writes them (the plan above still ran: it is the one that reports an expert out of VRAM)
+            if (xs_ok && expert_split_->takes(l, n)) {
+                try {
+                    expert_split_->record(l, ids_ + tb * K, nat_xq_ + (size_t) tb * (N / 32) * 36, parts_out, n, cs);
+                } catch (const std::exception& e) { err = "verify experts: " + std::string(e.what()); return false; }
             } else
 #endif
             grouped(p_ptr, p_start, p_counts, 0, parts_out, true);
@@ -5904,7 +5957,18 @@ bool Verifier::window_logprobs(const int32_t* targets, int T, int64_t pos0, int3
     return true;
 }
 
-namespace { bool g_commit_async = false; }
+namespace {
+bool g_commit_async = false;
+// STRATA_COMMIT_OVERLAP=1 (opt-in, a layer split): every stage's commit graph is launched before any of them is waited for, so
+// the cards commit at the same time. commit() still returns with every stage done.
+bool commit_overlap() {
+    static const bool on = [] {
+        const char* v = std::getenv("STRATA_COMMIT_OVERLAP");
+        return v != nullptr && v[0] == '1' && v[1] == '\0';
+    }();
+    return on;
+}
+}
 void Verifier::set_commit_async(bool on) { g_commit_async = on && std::getenv("STRATA_COMMIT_SYNC") == nullptr; }
 
 bool Verifier::run_tree(int T, const strata::spec::TreePlan& tree, int64_t pos0, PoolMultiFn pool, void* user,
@@ -6106,6 +6170,7 @@ bool Verifier::commit(int n_keep, std::string& err) {
     h_commit_[0] = n_keep;
     h_commit_[1] = n_keep - 1;
     for (int t = 0; t < max_t_; ++t) h_commit_[2 + t] = t < n_keep ? (int32_t) (last_pos0_ + t) : -1;
+    bool overlapped = false;   // STRATA_COMMIT_OVERLAP: this stage's graph is running and not waited for yet
     if (last_t_ == 1 && !always_publish_ && one_token_self_commit() && !STRATA_QFUSE_BLOCKS_SELF_COMMIT()) {
         // a one-token window has advanced the state itself (record_window): no commit graph. (Not with STRATA_QFUSE: its windows
         // do not self-commit, see `self_commit` there - skipping the commit here left the GDN state and the indexer tail one token behind.)
@@ -6137,7 +6202,10 @@ bool Verifier::commit(int n_keep, std::string& err) {
         // set_commit_async: no wait here - the next window runs on the same stream after it, and the drafter (its own
         // stream) reads only this window's final rows and its own K/V. h_commit_ is next written after the next window's
         // results are read, i.e. after this graph has run.  Everything else waits on commit_done_ (wait_commit).
-        if (!g_commit_async || next_ != nullptr) {
+        if (next_ != nullptr && commit_overlap()) {
+            (void) cudaStreamQuery(cs_);   // started now; waited for below, once the later stages have started theirs
+            overlapped = true;
+        } else if (!g_commit_async || next_ != nullptr) {
             const cudaError_t se = cudaStreamSynchronize(cs_);
             if (se != cudaSuccess) { err = std::string("verify: commit: ") + cudaGetErrorString(se); return false; }
         } else {
@@ -6160,7 +6228,14 @@ bool Verifier::commit(int n_keep, std::string& err) {
     }
 #endif
     ms_commit += ms_since(t0);
-    return next_ == nullptr || next_->commit(n_keep, err);
+    if (!overlapped) return next_ == nullptr || next_->commit(n_keep, err);
+    const bool later = next_->commit(n_keep, err);
+    const Clock::time_point t1 = Clock::now();
+    const cudaError_t se = cudaStreamSynchronize(cs_);   // this stage's own graph, also when a later stage failed
+    ms_commit += ms_since(t1);
+    if (!later) return false;
+    if (se != cudaSuccess) { err = std::string("verify: commit: ") + cudaGetErrorString(se); return false; }
+    return true;
 }
 
 bool Verifier::commit_deferred() const {

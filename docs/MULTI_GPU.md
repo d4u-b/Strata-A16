@@ -224,8 +224,47 @@ Each other card keeps a copy of its share. At start the engine compares every di
 them for windows of 1 to 4 tokens. A window size that gains nothing keeps whole matrices. If a bit differs, or a card has less than
 768 MiB of room after its share, the layers of that card stay as they were, and the log says why.
 
-With several requests the cards already work at the same time, so dividing may slow them down. `STRATA_DENSE_SPLIT_BATCH=0` divides only
-while one request runs. `STRATA_DENSE_SPLIT_VIA=copy` or `direct` forces one way of returning the rows. No speed has been measured yet.
+With several requests the cards already work at the same time, and dividing slows them down. `STRATA_DENSE_SPLIT_BATCH=0` divides only
+while one request runs. `STRATA_DENSE_SPLIT_VIA=copy` or `direct` forces one way of returning the rows.
+
+**Measured on:** the same 4x A16 system and model, both heads divided in every case, sampled requests, two rounds. With `all` and
+`STRATA_DENSE_SPLIT_BATCH=0`, one short request went from 56.8 to 61.5 tokens/s and one at about 82,000 tokens from 57.7 to 62.2. Two long
+ones: 74.6 and 76.1 in all. Without `STRATA_DENSE_SPLIT_BATCH=0`, two long ones fell to 55.4 and four short ones from 98.7 to 57.9.
+
+## Experts on all cards (experimental)
+
+`STRATA_MOE_SPLIT=1` is off by default. It needs a layer split on NVIDIA cards that can copy to each other directly, and every
+expert of the model in VRAM. The card that runs a layer keeps all of its experts. Each other card keeps a copy of one share of them:
+with four cards, a quarter each. For every window the routed experts are computed on the card that holds them, and the results come
+back before the layer goes on. The layer's output is the same, bit for bit.
+
+The copies take memory: each other card holds its share of every layer it does not run. For Qwen4-35B-A3B GSQ-RCO IQ3_XXS on four
+16 GB cards with layers 12 / 12 / 12 / 4, that was 2.0 to 2.2 GiB on each of the first three cards and 2.6 GiB on the last. A card
+with less than 1 GiB of room after its share takes none, and the layers that wanted it stay as they were.
+
+At start the engine runs every expert of every layer through both ways and compares the results, bit by bit. It then times both
+ways for windows of 1 to 4 tokens, and a window size that gains nothing stays on one card. The log has one line per group of layers
+with the times, or the reason it stays off.
+
+It divides only while one request runs. `STRATA_MOE_SPLIT_BATCH=1` divides the windows of several requests too; the matrices
+above lost speed that way. `STRATA_MOE_SPLIT_SPARE=n` sets how many results each other card may return beyond an even share
+(default 2). What does not fit is computed by the card that runs the layer.
+
+**Measured on:** the same 4x A16 system and model, both heads and the matrices divided in every case, sampled requests, two rounds.
+One short request went from 55.4 and 61.8 tokens/s (two prompts) to 61.8 and 70.8, and one at about 82,000 tokens from 65.8 to 76.5.
+The start check found every row identical, and the short answers were the same. Two long requests: 75.0 and 76.3 in all. Four short
+ones: 103.2 and 108.0, inside the noise. With 5 spare results instead of 2, one request was 2% to 3% slower. On the fullest card
+`nvidia-smi` then showed 13,809 of 15,356 MiB in use. Other cards were not measured: the start line gives the time of one layer both ways
+on yours.
+
+## Commit on all cards at once (experimental)
+
+`STRATA_COMMIT_OVERLAP=1` is off by default. After a window, each card of a layer split writes the kept tokens into its state. By
+default the engine waits for one card before it starts the next. With this switch it starts all of them and then waits for all of
+them, so the work is the same and the answers do not change.
+
+**Measured on:** the same 4x A16 system and model, sampled requests, two rounds. The commit step of a window went from 0.90 to
+0.29 ms. One short request went from 55.4 and 61.8 tokens/s to 56.3 and 63.0, with the same answers.
 
 ## Two models on two cards
 

@@ -4832,6 +4832,36 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_COMMIT_OVERLAP",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/verify.cpp",
+     "line": 5963,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "off",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/MULTI_GPU.md:257"
+   ],
+   "status": "opt-in",
+   "owner": "core",
+   "note": "1: a layer split's stages start their commit graphs together and are then waited for (the default waits for each in turn)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_COMMIT_SYNC",
    "backends": [
     "cuda-hip",
@@ -6764,23 +6794,23 @@
   {
    "name": "STRATA_DENSE_SPLIT",
    "backends": [
-    "cuda"
+    "cuda-hip"
    ],
    "reads": [
     {
      "file": "engine/src/core/dense_split.cu",
      "line": 90,
-     "backend": "cuda",
+     "backend": "cuda-hip",
      "fn": "getenv"
     },
     {
      "file": "engine/src/core/dense_split.cu",
      "line": 94,
-     "backend": "cuda",
+     "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "string",
+   "parse": "flag",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
@@ -6789,7 +6819,7 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/MULTI_GPU.md:207"
+    "docs/MULTI_GPU.md:220"
    ],
    "first_commit": "",
    "first_date": "",
@@ -6805,17 +6835,17 @@
   {
    "name": "STRATA_DENSE_SPLIT_BATCH",
    "backends": [
-    "cuda"
+    "cuda-hip"
    ],
    "reads": [
     {
      "file": "engine/src/core/dense_split.cu",
      "line": 98,
-     "backend": "cuda",
+     "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "string",
+   "parse": "int",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
@@ -6824,7 +6854,9 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/MULTI_GPU.md:207"
+    "docs/MULTI_GPU.md:227",
+    "docs/MULTI_GPU.md:231",
+    "docs/MULTI_GPU.md:232"
    ],
    "first_commit": "",
    "first_date": "",
@@ -6840,13 +6872,13 @@
   {
    "name": "STRATA_DENSE_SPLIT_VIA",
    "backends": [
-    "cuda"
+    "cuda-hip"
    ],
    "reads": [
     {
      "file": "engine/src/core/dense_split.cu",
      "line": 305,
-     "backend": "cuda",
+     "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
@@ -6859,7 +6891,7 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/MULTI_GPU.md:207"
+    "docs/MULTI_GPU.md:228"
    ],
    "first_commit": "",
    "first_date": "",
@@ -18327,17 +18359,17 @@
   {
    "name": "STRATA_HEAD_SPLIT",
    "backends": [
-    "cuda"
+    "cuda-hip"
    ],
    "reads": [
     {
      "file": "engine/src/core/head_split.cpp",
      "line": 30,
-     "backend": "cuda",
+     "backend": "cuda-hip",
      "fn": "getenv"
     }
    ],
-   "parse": "string",
+   "parse": "flag",
    "default_state": null,
    "code_default": null,
    "engine_sets": [],
@@ -18346,7 +18378,8 @@
    "launch_sets": [],
    "launch_reads": [],
    "doc_mentions": [
-    "docs/MULTI_GPU.md:207"
+    "docs/MULTI_GPU.md:207",
+    "docs/MULTI_GPU.md:220"
    ],
    "first_commit": "",
    "first_date": "",
@@ -46909,6 +46942,96 @@
    "status": "opt-in",
    "owner": "kernels/cuda",
    "note": "9th-route Q8_0 shared expert folded into the q4_lite MoE fused gate/up and down PDL launches (0-ULP to shared_expert_multi; only for a 2048 -> 512 shared expert). =1 forces, =0 off. Unset: off unless a desktop sm_120 card takes the #8211 parts (engine/include/strata/core/nv8211.hpp). REVIEW-NV 2026-12-07.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_MOE_SPLIT",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/expert_split.cu",
+     "line": 169,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/MULTI_GPU.md:236"
+   ],
+   "status": "opt-in",
+   "owner": "core/expert_split",
+   "note": "1: a layer's routed experts computed on every card of a layer split, each other card holding a copy of a share (every expert in VRAM; bits checked at start)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_MOE_SPLIT_BATCH",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/expert_split.cu",
+     "line": 173,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/MULTI_GPU.md:249"
+   ],
+   "status": "opt-in",
+   "owner": "core/expert_split",
+   "note": "1: STRATA_MOE_SPLIT for the windows of several requests too (default: one request only)",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_MOE_SPLIT_SPARE",
+   "backends": [
+    "cuda-hip"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/core/expert_split.cu",
+     "line": 209,
+     "backend": "cuda-hip",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "int",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/MULTI_GPU.md:250"
+   ],
+   "status": "opt-in",
+   "owner": "core/expert_split",
+   "note": "rows each other card may return beyond an even share (default 2); the owner computes the rest",
    "retire_after": "",
    "retired_in": ""
   },
