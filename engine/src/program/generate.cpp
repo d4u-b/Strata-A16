@@ -1,3 +1,4 @@
+#include "strata/core/head_split.hpp"
 #include "strata/core/logit_bias.hpp"
 #include "strata/core/tap_plan.hpp"
 #include "../comm/split_dflash2.hpp"
@@ -7322,6 +7323,13 @@ int main(int argc, char** argv) {
         }
     }
     GpuStage* const last_st = stages.empty() ? nullptr : stages.back().get();
+#if defined(STRATA_HAVE_HEAD_SPLIT)
+    if (last_st != nullptr) {   // STRATA_HEAD_SPLIT (opt-in): the cards that may compute a share of an output head
+        std::vector<int> cards{0};
+        for (const auto& st : stages) cards.push_back(st->dev);
+        strata::core::head_split_set_devices(cards);
+    }
+#endif
     // 0.1.44: the drafter on the FIRST stage's card, for a two-stage pipelined decode.  Its chain then runs while that card is idle
     // (stage 0 has finished the window the chain follows), not beside the last stage's window on the last card, where the two
     // streams share the card and each takes ~2x as long (stage-1 window 11 -> 25 ms, chain 7 -> 21 ms, 2x R9700).  The chain's

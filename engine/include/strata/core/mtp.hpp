@@ -19,6 +19,7 @@
 //   * all 512 routed experts live in VRAM (708 MB) and run through the grouped hit kernels.
 #pragma once
 
+#include "strata/core/head_split.hpp"
 #include "strata/core/layer.hpp"
 #include "strata/core/pinned_ring.hpp"
 #include "strata/core/session.hpp"
@@ -315,6 +316,9 @@ private:
     SessionState* ple_ss_ = nullptr;
     const WeightTable* wt_ = nullptr;
     const NativeHead* head_ = nullptr;
+#if defined(STRATA_HAVE_HEAD_SPLIT)
+    std::unique_ptr<HeadSplit> head_split_;   ///< STRATA_HEAD_SPLIT: the split's other cards compute a share of the head (null: whole)
+#endif
     const float* window_R_ = nullptr;
     int max_t_ = 0;
     int device_ = -1;   ///< the device `load` ran on: the public calls switch to it (layer split)

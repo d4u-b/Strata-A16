@@ -1293,6 +1293,12 @@ bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float
                              "drafting runs over the full head. Install a subset (tools/draft_vocab.py) to use it\n");
     }
     if (coupled_draft_env() && cparams_ == nullptr && !setup_coupled(err)) return false;
+#if defined(STRATA_HAVE_HEAD_SPLIT)
+    if (head_split_ == nullptr)
+        head_split_ = HeadSplit::make("draft", dhead_ != nullptr ? dhead_type_ : head_->type(),
+                                      dhead_ != nullptr ? (const void*) dhead_ : head_->weights(), (int) g_->n_embd,
+                                      (int) (dhead_ != nullptr ? n_dvocab_ : n_vocab_), strata::kernels::kFusedGrMaxT);
+#endif
     return true;
 }
 
@@ -1834,6 +1840,10 @@ bool MtpDrafter::record_rest(int step_row, cudaStream_t cs, std::string& err) {
         if (!q8_head) native_quantize_q8_1(sample_, xq_, (int) N, T, cs);
         const bool sub = dhead_ != nullptr;
         const int64_t nv = sub ? n_dvocab_ : n_vocab_;
+#if defined(STRATA_HAVE_HEAD_SPLIT)
+        if (head_split_ != nullptr && T <= head_split_->max_t()) head_split_->record(xq_, nullptr, head_logits_, T, cs);
+        else
+#endif
         native_mmvq(sub ? dhead_type_ : head_->type(), sub ? dhead_ : head_->weights(), xq_, head_logits_, (int) N,
                     (int) nv, T, cs);
         g_mp.stamp(14, cs);
@@ -3021,6 +3031,10 @@ bool MtpDrafter::record_rest_slots(int T, int32_t* step_d, const int32_t* pos_d,
         if (!q8_head) native_quantize_q8_1(sample_, xq_, (int) N, T, cs);
         const bool sub = dhead_ != nullptr;
         const int64_t nv = sub ? n_dvocab_ : n_vocab_;
+#if defined(STRATA_HAVE_HEAD_SPLIT)
+        if (head_split_ != nullptr && T <= head_split_->max_t()) head_split_->record(xq_, nullptr, head_logits_, T, cs);
+        else
+#endif
         native_mmvq(sub ? dhead_type_ : head_->type(), sub ? dhead_ : head_->weights(), xq_, head_logits_, (int) N,
                     (int) nv, T, cs);
         if (argmax_rows_wanted()) {

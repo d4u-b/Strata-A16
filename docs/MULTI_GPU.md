@@ -202,6 +202,31 @@ tokens. The tokens are the serial loop's, up to CPU rounding.
 `--remote-expert-opt` does something only with a helper cache; on a plain layer split it is inert.
 The `STRATA_PIPELINE_*` tuning and test variables are read only with `STRATA_PIPELINE_DEBUG=1`.
 
+## Output heads on all cards (experimental)
+
+`STRATA_HEAD_SPLIT` is off by default. With a layer split on NVIDIA cards that can copy to each other directly, every card computes
+a share of an output head: `main` is the model's own head, `draft` is the draft layer's head, `all` is both. Each other card keeps a
+copy of its share, and the scores come back to the last card before a token is picked, so sampling and penalties work as without it.
+
+At start the engine compares the divided head with the whole one, bit by bit, and prints both times. If they differ, or a card has
+no room, that head stays on one card and the log says why. Not available on AMD, Intel and Mac.
+
+**Measured on:** 4x NVIDIA A16, Linux, CUDA 12.1, Qwen4-35B-A3B IQ3_XXS, layers 12 / 12 / 12 / 4, drafts on, sampled requests, two
+rounds. With `all`, one short request went from 49.8 to 56.9 tokens/s, one at about 82,000 tokens from 51.2 to 57.5, two long ones from
+71.7 to 76.1 in all. Four at once: 95.8 and 98.1, inside the noise. Other cards were not measured.
+
+## Large matrices on all cards (experimental)
+
+`STRATA_DENSE_SPLIT` is off by default. It does for the layers what `STRATA_HEAD_SPLIT` does for the heads, under the same conditions.
+`in` divides the matrices that read a mixer's input. `all` adds the mixers' output matrices. The experts are not divided.
+
+Each other card keeps a copy of its share. At start the engine compares every divided matrix with the whole one, bit by bit, and times
+them for windows of 1 to 4 tokens. A window size that gains nothing keeps whole matrices. If a bit differs, or a card has less than
+768 MiB of room after its share, the layers of that card stay as they were, and the log says why.
+
+With several requests the cards already work at the same time, so dividing may slow them down. `STRATA_DENSE_SPLIT_BATCH=0` divides only
+while one request runs. `STRATA_DENSE_SPLIT_VIA=copy` or `direct` forces one way of returning the rows. No speed has been measured yet.
+
 ## Two models on two cards
 
 The other way to use two cards is two models, one per card, each answering on its own. In the app, turn on **Run multiple

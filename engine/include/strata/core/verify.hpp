@@ -24,6 +24,8 @@
 #include <array>
 #include <cstdio>
 
+#include "strata/core/dense_split.hpp"
+#include "strata/core/head_split.hpp"
 #include "strata/core/expert_source.hpp"
 #include "strata/core/flag_order.hpp"
 #include "strata/core/layer.hpp"
@@ -780,6 +782,10 @@ private:
     SessionState* ss_ = nullptr;
     VerifyHits hits_;
     const NativeHead* head_ = nullptr;
+#if defined(STRATA_HAVE_HEAD_SPLIT)
+    std::unique_ptr<HeadSplit> head_split_;   ///< STRATA_HEAD_SPLIT: the split's other cards compute a share of the head (null: whole)
+    std::unique_ptr<DenseSplit> dense_split_; ///< STRATA_DENSE_SPLIT: they compute a share of the layers' large matrices (null: whole)
+#endif
     mutable bool split_logits_materialized_ = false;
     void ensure_full_logits(int T, bool sync) const;
     int max_t_ = 0;
