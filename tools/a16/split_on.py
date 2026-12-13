@@ -10,6 +10,7 @@ requests, and the switches that `m_fast` ran with: output heads, the layers' lar
   python3 split_on.py off      put the saved config back
 
 Restart the container afterwards: podman restart strata-latest-qwen4
+ENGINE=engine-... takes another engine folder of the data folder than round 14's (one that build_engine.sh made).
 D and CFG can be set as for run_all.sh: D is the host folder that the container mounts as /data, from the environment
 or from a line D=... in site.env beside this script.  Python 3.6 or newer, standard library only.
 """
@@ -36,7 +37,7 @@ def data_dir():
 D = data_dir()
 CFG = os.environ.get("CFG", os.path.join(D, "qwen4-35b-a3b-a16.json"))
 SAVED = CFG + ".before-round14"
-NAME = "engine-0.1.79-a16-moe"
+NAME = os.environ.get("ENGINE") or "engine-0.1.79-a16-moe"     # a folder of the data folder; ENGINE names another one
 # what `m_fast` set in round 14 (tools/a16/a16_ab.py, moe_arm): the live config ran with exactly these
 ENV = {"STRATA_PIPED_MTP": "2", "STRATA_HEAD_SPLIT": "all", "STRATA_DENSE_SPLIT": "all", "STRATA_DENSE_SPLIT_BATCH": "0",
        "STRATA_QSA_SPLIT_ATTN": "1", "STRATA_PIPED_LOOKUP": "1", "STRATA_TOPK_SPLIT": "1", "STRATA_GU_NT512": "0",
@@ -72,7 +73,8 @@ def main():
         print("the old config is back. Now: " + RESTART)
         return
     if not os.path.exists(os.path.join(D, NAME, "strata")):
-        sys.exit("the engine is not at %s: round 14's run_all.sh unpacks it there" % os.path.join(D, NAME))
+        sys.exit("there is no engine at %s (round 14's run_all.sh unpacks its own there; ENGINE names another folder)"
+                 % os.path.join(D, NAME))
     with open(CFG) as f:
         cfg = json.load(f)
     old = json.loads(json.dumps(cfg))

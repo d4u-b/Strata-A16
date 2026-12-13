@@ -54,6 +54,26 @@ nohup python3 tools/a16/a16_ab.py --config $D/qwen4-35b-a3b-a16.json --container
     --arms base,pw2_mtp0,pw2_mtp0_p2p,pw2_mtp0_split,overlap_p2p,bg1_bmtp,split_head --rounds 2 > a16-ab.out 2>&1 &
 ```
 
+## Building the engine on the box, and using it
+
+`build_engine.sh` builds the CUDA engine for sm_86 and CUDA 12.1 with the options of every engine of rounds 8 to 14.
+It needs no network. It needs an image with the CUDA 12.1 toolkit and g++; cmake (3.24 or newer) and ninja can come
+from a `buildtools` folder beside the source.
+
+```sh
+IMAGE=localhost/strata:a16-cuda12 LABEL=a16.1 sh tools/a16/build_engine.sh /path/to/work
+```
+
+It writes `/path/to/work/engine-<engine version>-a16.1` and changes no config. Move that folder into the data folder
+and name it to `split_on.py`, which writes round 14's fastest setting into the live config and keeps the old one:
+
+```sh
+ENGINE=engine-0.1.79-a16.1 python3 tools/a16/split_on.py        # shows the change; add "on" to write it, "off" to go back
+```
+
+A fresh build is not the program that a round measured. Check its start lines (`split_on.py on` prints which) and
+run a round against it before you rely on its speed.
+
 ## Step 2 (a box without containers): the A/B run
 
 It starts its own server on port 18095, so **stop the production server first**: both cannot hold the VRAM at once.
