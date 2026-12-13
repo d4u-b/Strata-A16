@@ -375,4 +375,4 @@ gave another text. `m_ref` gave the same text in both of its rounds. This is not
 Why the drafts differ from run to run is not known. It was not looked for in the code.
 
 Recommended after round 14: `m_fast`, that is the live config with engine `engine-0.1.79-a16-moe`, `STRATA_MOE_SPLIT=1` and
-`STRATA_COMMIT_OVERLAP=1`. Watch the memory of the first three cards for the first days. Without `STRATA_MOE_SPLIT` the memory is as before.
+`STRATA_COMMIT_OVERLAP=1`. `split_on.py on` writes it into the live config and keeps the old one; `split_on.py off` goes back. Watch the memory of the first three cards for the first days. Without `STRATA_MOE_SPLIT` the memory is as before.

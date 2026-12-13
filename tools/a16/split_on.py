@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Turn the tensor split (output heads and the layers' large matrices) on in the live config, or go back.
+"""Make round 14's fastest setting (`m_fast`) the live config, or go back.
+
+It keeps the live config and changes only this: the engine (engine-0.1.79-a16-moe), layers 12 / 12 / 12 / 4, drafts for several
+requests, and the switches that `m_fast` ran with: output heads, the layers' large matrices and the routed experts on all cards
+(the last two only while one request runs), the commits at the same time, split attention, lookup drafts and split top-k.
 
   python3 split_on.py          show what would change, change nothing
   python3 split_on.py on       save the config beside itself, then change it
@@ -31,9 +35,29 @@ def data_dir():
 
 D = data_dir()
 CFG = os.environ.get("CFG", os.path.join(D, "qwen4-35b-a3b-a16.json"))
-SAVED = CFG + ".before-split"
-NAME = "engine-0.1.78-a16-ds"
-ENV = {"STRATA_HEAD_SPLIT": "all", "STRATA_DENSE_SPLIT": "all", "STRATA_DENSE_SPLIT_BATCH": "0", "STRATA_PIPED_MTP": "2"}
+SAVED = CFG + ".before-round14"
+NAME = "engine-0.1.79-a16-moe"
+# what `m_fast` set in round 14 (tools/a16/a16_ab.py, moe_arm): the live config ran with exactly these
+ENV = {"STRATA_PIPED_MTP": "2", "STRATA_HEAD_SPLIT": "all", "STRATA_DENSE_SPLIT": "all", "STRATA_DENSE_SPLIT_BATCH": "0",
+       "STRATA_QSA_SPLIT_ATTN": "1", "STRATA_PIPED_LOOKUP": "1", "STRATA_TOPK_SPLIT": "1", "STRATA_GU_NT512": "0",
+       "STRATA_MOE_SPLIT": "1", "STRATA_MOE_SPLIT_BATCH": "0", "STRATA_COMMIT_OVERLAP": "1"}
+# not set there: the bit-plane head breaks answers with a temperature, and 2 spare results (the default) beat 5
+DROP = ("STRATA_VHEAD_BITPLANE", "STRATA_MOE_SPLIT_SPARE")
+RESTART = "podman restart strata-latest-qwen4"
+LOOK = ("After the restart the engine log must have four lines like\n"
+        "  strata: STRATA_MOE_SPLIT: layers 12-23 (CUDA1): the experts of 12 layers on 4 cards, rows identical, ...\n"
+        "A line with \"keep their experts on one card\" gives the reason why a group of layers was left as it was.")
+
+
+def show(key, old, new):
+    if key == "env":
+        old, new = old or {}, new or {}
+        for k in sorted(set(old) | set(new)):
+            if old.get(k) != new.get(k):
+                print("env %s\n  now: %s\n  new: %s" % (k, json.dumps(old.get(k)) if k in old else "(not set)",
+                                                       json.dumps(new.get(k)) if k in new else "(taken out)"))
+    else:
+        print("%s\n  now: %s\n  new: %s" % (key, json.dumps(old), json.dumps(new)))
 
 
 def main():
@@ -45,10 +69,10 @@ def main():
             sys.exit("nothing to go back to: %s does not exist" % SAVED)
         shutil.copy2(SAVED, CFG)
         os.remove(SAVED)
-        print("the old config is back. Now: podman restart strata-latest-qwen4")
+        print("the old config is back. Now: " + RESTART)
         return
     if not os.path.exists(os.path.join(D, NAME, "strata")):
-        sys.exit("the new engine is not at %s: round 9 unpacks it there" % os.path.join(D, NAME))
+        sys.exit("the engine is not at %s: round 14's run_all.sh unpacks it there" % os.path.join(D, NAME))
     with open(CFG) as f:
         cfg = json.load(f)
     old = json.loads(json.dumps(cfg))
@@ -57,13 +81,14 @@ def main():
     cfg["layer_split"] = "12,24,36"
     env = cfg["env"] = dict(cfg.get("env") or {})
     env.update(ENV)
-    env.pop("STRATA_VHEAD_BITPLANE", None)   # breaks answers with a temperature
+    for k in DROP:
+        env.pop(k, None)
     args = cfg["args"] = list(cfg.get("args") or [])
     if "--batch-mtp" not in args:
         args.append("--batch-mtp")
     changed = [k for k in cfg if cfg[k] != old.get(k)]
     for k in changed:
-        print("%s\n  now: %s\n  new: %s" % (k, json.dumps(old.get(k)), json.dumps(cfg[k])))
+        show(k, old.get(k), cfg[k])
     if not changed:
         print("nothing to change: the config has all of it already")
         return
@@ -77,7 +102,7 @@ def main():
         f.write("\n")
     shutil.copymode(CFG, CFG + ".part")
     os.replace(CFG + ".part", CFG)
-    print("\nwritten; the old one is %s\nNow: podman restart strata-latest-qwen4" % SAVED)
+    print("\nwritten; the old one is %s\nNow: %s\n\n%s\nTo go back: python3 %s off" % (SAVED, RESTART, LOOK, sys.argv[0]))
 
 
 main()
